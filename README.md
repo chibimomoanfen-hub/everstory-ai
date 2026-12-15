@@ -1,8 +1,11 @@
-# EverStory AI｜時光拾憶 V2.0 Studio Alpha
+# EverStory AI｜時光拾憶 V2.0.1 Studio Alpha
 
 > 讓每一段回憶，成為珍藏的故事。
 
 [開啟網站](https://chibimomoanfen-hub.github.io/everstory-ai/) · [技能規格](skills/) · [期末報告草稿](docs/REPORT.md)
+
+## 一鍵示範影片
+首頁按「一鍵製作示範影片」即可載入三張原創虛構旅行插畫、故事及配樂，直接進入實際輸出流程。不呼叫 AI 模型；3D 可用時使用寶盒片頭，否則使用2D。並非預先錄好的影片，仍需依裝置編碼；現有草稿有取代確認。可返回故事工作室調整旁白等設定。
 
 ## 四步驟創作
 1. 選擇主題，系統推薦敘事及配樂。
