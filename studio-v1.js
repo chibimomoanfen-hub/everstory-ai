@@ -1,6 +1,6 @@
 import {cinematicPreset} from './cinematic.js?v=2.0.0';
 import {makeFilmCapsule} from './capsule.js?v=2.0.0';
-import {styles,recommendStyle,storyMessages,polishNarration,estimateNarration,reviewFilm} from './skills/runtime.js?v=0.2.7';
+import {styles,recommendStyle,storyMessages,polishNarration,estimateNarration,reviewFilm} from './skills/runtime.js?v=2.1.0';
 const $=id=>document.getElementById(id);
 let assets=[],scenes=[],timer=null,busy=false;
 const status=s=>{$('status').textContent=s;if($('storyStatus'))$('storyStatus').textContent=s};
