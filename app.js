@@ -93,3 +93,61 @@ let micRecorder=null,micStream=null,recordedNarration=null,micURL=null,micTimer=
 $('recordVoice').onclick=async()=>{if(filmRunning||busy||micRecorder?.state==='recording')return;const out=$('recordStatus');if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){out.textContent='此瀏覽器不支援麥克風錄音；可上傳自備旁白。';return}try{$('recordVoice').disabled=true;micStream=await navigator.mediaDevices.getUserMedia({audio:true});micRecorder=new MediaRecorder(micStream);const chunks=[];micRecorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};micRecorder.onstop=()=>{clearTimeout(micTimer);micStream?.getTracks().forEach(t=>t.stop());const b=new Blob(chunks,{type:micRecorder.mimeType||'audio/webm'});if(micURL)URL.revokeObjectURL(micURL);recordedNarration=b;micURL=URL.createObjectURL(b);$('recordPreview').src=micURL;$('recordPreview').hidden=false;$('recordVoice').disabled=false;$('stopRecord').disabled=true;$('clearRecord').disabled=false;out.textContent='旁白錄音已完成，可試聽並製作影片。若另選上傳的旁白檔，將優先使用該檔。'};micRecorder.start();$('stopRecord').disabled=false;out.textContent='錄音中… 請說出你的故事（上限 180 秒）。';micTimer=setTimeout(()=>$('stopRecord').click(),180000)}catch(e){micStream?.getTracks().forEach(t=>t.stop());$('recordVoice').disabled=false;out.textContent='無法錄音：'+e.message+'。可改用錄音檔。'}};
 $('stopRecord').onclick=()=>{if(micRecorder?.state==='recording')micRecorder.stop()};
 $('clearRecord').onclick=()=>{if(micRecorder?.state==='recording'||filmRunning)return;recordedNarration=null;if(micURL)URL.revokeObjectURL(micURL);micURL=null;$('recordPreview').removeAttribute('src');$('recordPreview').hidden=true;$('clearRecord').disabled=true;$('recordStatus').textContent='已清除錄製旁白。'};
+
+
+// Frame-based export: no dependence on the duration of a real-time playback.
+function checkFilm(){if(filmCancel)throw Error('已取消製作');}
+function filmWait(p,label,ms=45000){return new Promise((resolve,reject)=>{const started=performance.now();let ended=false;const finish=(fn,v)=>{if(ended)return;ended=true;clearInterval(clock);fn(v)};const clock=setInterval(()=>{if(filmCancel)finish(reject,Error('已取消製作'));else if(performance.now()-started>ms)finish(reject,Error(label+'逾時，請改用相容模式或縮短影片'))},150);Promise.resolve(p).then(v=>finish(resolve,v),e=>finish(reject,e))})}
+const filmYield=()=>new Promise(r=>setTimeout(r,0));
+async function fastAudio(total,mode,music,narration,volume){
+ if((mode==='none'||volume===0)&&!narration)return null;
+ const ac=new OfflineAudioContext(1,Math.ceil(total*48000),48000);
+ if(mode==='file'&&volume>0){const b=await filmWait(ac.decodeAudioData(await filmWait(music.arrayBuffer(),'讀取音樂')),'解碼音樂');const src=ac.createBufferSource(),g=ac.createGain();src.buffer=b;src.loop=true;g.gain.value=volume;src.connect(g);g.connect(ac.destination);src.start();src.stop(total)}
+ if(tracks[mode]&&volume>0)scheduleMusic(ac,ac.destination,total,mode,volume);
+ if(narration){const b=await filmWait(ac.decodeAudioData(await filmWait(narration.arrayBuffer(),'讀取旁白')),'解碼旁白');if(b.duration>total+.5)throw Error('旁白長度超過影片，請增加每幕秒數或縮短旁白。');const src=ac.createBufferSource(),g=ac.createGain();src.buffer=b;g.gain.value=.9;src.connect(g);g.connect(ac.destination);src.start();src.stop(total)}
+ filmStatus('正在混合背景音樂與旁白…');return filmWait(ac.startRendering(),'音訊混音',60000)
+}
+async function makeFastFilm(){
+ if(filmRunning||busy)return;stopMusicPreview();
+ if(micRecorder?.state==='recording')return filmStatus('請先結束旁白錄音。');
+ if(!scenes.length)return filmStatus('請先建立分鏡。');
+ if(!window.VideoEncoder||!window.VideoFrame)return filmStatus('此瀏覽器不支援快速輸出，請選「相容模式」。');
+ const seconds=Number($('duration').value)||4,snapshot=scenes.map(s=>({...s})),total=snapshot.length*seconds;
+ if(total>180)return filmStatus('影片上限 180 秒，請減少分鏡或每幕秒數。');
+ const mode=$('musicMode').value,music=$('musicFile').files[0],narration=$('narrationFile').files[0]||recordedNarration,volume=musicLevel(),withAudio=(mode!=='none'&&volume>0)||!!narration;
+ if(mode==='file'&&!music)return filmStatus('請先選擇自備音樂。');
+ if(withAudio&&(!window.AudioEncoder||!window.AudioData))return filmStatus('此瀏覽器不支援快速音訊編碼，請選「相容模式」。');
+ const hd=$('filmQuality')?.value==='hd',width=hd?1280:854,height=hd?720:480,fps=12;
+ const vc={codec:'vp8',width,height,bitrate:hd?1700000:850000,framerate:fps,latencyMode:'realtime'},acfg={codec:'opus',sampleRate:48000,numberOfChannels:1,bitrate:96000};
+ stop();filmRunning=true;filmCancel=false;setBusy(true);$('cancelFilm').disabled=false;for(const id of ['play','stop','voice','save'])$(id).disabled=true;renderScenes();
+ let ve,ae,failure=null;
+ try{
+  filmStatus('檢查快速輸出能力…');
+  if(!(await filmWait(VideoEncoder.isConfigSupported(vc),'檢查影片編碼')).supported)throw Error('此裝置不支援 VP8 快速輸出，請改用相容模式。');
+  if(withAudio&&!(await filmWait(AudioEncoder.isConfigSupported(acfg),'檢查音訊編碼')).supported)throw Error('此裝置不支援 Opus 快速輸出，請改用相容模式。');
+  filmStatus('載入影片封裝工具…');
+  const {Muxer,ArrayBufferTarget}=await filmWait(import('https://cdn.jsdelivr.net/npm/webm-muxer@5.1.4/+esm'),'載入封裝工具',20000);
+  const pictures=[],cache=new Map();
+  for(let i=0;i<snapshot.length;i++){checkFilm();filmStatus('準備畫面 '+(i+1)+'／'+snapshot.length+' 幕…');const a=snapshot[i].asset;if(!a){pictures.push(null);continue}if(!cache.has(a)){const url=await filmWait(frame(a),'讀取素材');cache.set(a,await filmWait(imageFromURL(url),'讀取圖片'))}pictures.push(cache.get(a));await filmYield()}
+  const pcm=withAudio?await fastAudio(total,mode,music,narration,volume):null;checkFilm();
+  const target=new ArrayBufferTarget();const mux=new Muxer({target,video:{codec:'V_VP8',width,height,frameRate:fps},...(pcm?{audio:{codec:'A_OPUS',sampleRate:48000,numberOfChannels:1}}:{}),firstTimestampBehavior:'offset'});
+  const c=el('canvas'),base=el('canvas');c.width=base.width=width;c.height=base.height=height;const ctx=c.getContext('2d'),bc=base.getContext('2d');if(!ctx||!bc)throw Error('無法建立畫布');bc.scale(width/1280,height/720);
+  ve=new VideoEncoder({output:(chunk,meta)=>{try{mux.addVideoChunk(chunk,meta)}catch(e){failure=e}},error:e=>{failure=e}});ve.configure(vc);
+  if(pcm){ae=new AudioEncoder({output:(chunk,meta)=>{try{mux.addAudioChunk(chunk,meta)}catch(e){failure=e}},error:e=>{failure=e}});ae.configure(acfg)}
+  const frames=Math.ceil(total*fps),samples=pcm?.getChannelData(0);let offset=0,last=-1;
+  for(let n=0;n<frames;n++){
+   checkFilm();if(failure)throw failure;const t=n/fps,i=Math.min(snapshot.length-1,Math.floor(t/seconds)),within=t-i*seconds;
+   if(i!==last){paint(bc,snapshot[i],pictures[i],seconds/2,seconds);last=i}
+   ctx.drawImage(base,0,0);const fade=Math.max(0,1-within/.55,1-(seconds-within)/.45);if(fade>0){ctx.fillStyle='rgba(14,28,24,'+Math.min(1,fade)+')';ctx.fillRect(0,0,width,height)}
+   const ts=Math.round(n*1000000/fps),next=Math.round((n+1)*1000000/fps),vf=new VideoFrame(c,{timestamp:ts,duration:next-ts});try{ve.encode(vf,{keyFrame:n%(fps*2)===0||n===0})}finally{vf.close()}
+   if(ae){const until=Math.min(samples.length,Math.round((n+1)*48000/fps));while(offset<until){const count=Math.min(960,until-offset);const ad=new AudioData({format:'f32',sampleRate:48000,numberOfFrames:count,numberOfChannels:1,timestamp:Math.round(offset*1000000/48000),data:samples.subarray(offset,offset+count)});try{ae.encode(ad)}finally{ad.close()}offset+=count}}
+   if(n%6===0||n===frames-1){filmStatus('快速製作 · '+Math.round((n+1)/frames*95)+'% · '+(n+1)+'／'+frames+' 畫格');await filmYield()}
+   if(ve.encodeQueueSize>12||(ae&&ae.encodeQueueSize>30)){await filmWait(Promise.all([ve.flush(),...(ae?[ae.flush()]:[])]),'編碼')}
+  }
+  filmStatus('95% · 正在完成影片檔案…');await filmWait(Promise.all([ve.flush(),...(ae?[ae.flush()]:[])]),'完成編碼');checkFilm();if(failure)throw failure;mux.finalize();
+  const b=new Blob([target.buffer],{type:'video/webm'});if(!b.size)throw Error('影片檔案為空');if(filmURL)URL.revokeObjectURL(filmURL);filmURL=URL.createObjectURL(b);$('filmResult').src=filmURL;$('filmResult').hidden=false;download(b,($('title').value.trim()||'everstory').replace(/[\\/:*?"<>|]/g,'_')+'.webm');filmStatus('100% · 影片完成 · '+total+' 秒 · '+(b.size/1048576).toFixed(1)+' MB。可在下方播放。');
+ }catch(e){filmStatus('快速輸出未完成：'+e.message+'。原有分鏡保留，可改用相容模式。')}
+ finally{if(ve&&ve.state!=='closed')ve.close();if(ae&&ae.state!=='closed')ae.close();filmRunning=false;setBusy(false);$('cancelFilm').disabled=true;for(const id of ['play','stop','voice','save'])$(id).disabled=false;renderScenes()}
+}
+const compatibleFilm=$('exportFilm').onclick;
+$('exportFilm').onclick=()=>($('filmMethod')?.value==='compatible'?compatibleFilm():makeFastFilm());
