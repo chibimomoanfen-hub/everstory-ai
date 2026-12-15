@@ -28,7 +28,7 @@ function reviewFilm({scenes,duration,mode,hasNarration,stale,actualDuration,esti
  if(mode!=='none'&&actualDuration>total+.1)issues.push('實際旁白長於影片，請增加每幕秒數。');
  if(mode==='ai'&&!actualDuration&&estimatedDuration>total)warnings.push('估計朗讀長於影片，建議延長每幕時間；以生成後的實際秒數為準。');
  if(musicMode==='file'&&!hasMusic)issues.push('尚未上傳自備音樂。');
- if(mode!=='none'&&musicMode!=='none'&&musicVolume>18)warnings.push('輸出時背景音樂會自動限制在18%以內，避免蓋過旁白。');
+ if(mode!=='none'&&musicMode!=='none'&&musicVolume>12)warnings.push('輸出時背景音樂會自動限制在12%以內，避免蓋過旁白。');
  if(mode==='none')warnings.push('目前設定為無旁白。');
  return {total,issues,warnings,ok:issues.length===0};
 }
