@@ -75,7 +75,7 @@ export function attachCinematic(){
    if(which==='gallery'){active.select(selected);fallback.hidden=true;updateNav()}
   }catch(e){if(epoch!==ticket)return;release();if(which==='gallery'){label.textContent=theme().name+' · 已使用2D照片瀏覽（3D不支援或載入失敗）';showFallback()}}
  }
- function sync(){if(document.hidden||busy()){if(kind||pending)release();return}if(!home.hidden){if(!kind&&!pending&&!prefersReduced)start('hero');return}if(!document.getElementById('story').hidden&&details.open){if(kind!=='gallery'&&pending!=='gallery')start('gallery');return}if(kind||pending)release()}
+ function sync(){if(document.hidden||busy()){if(kind||pending)release();return}if(!home.hidden){if(kind||pending)release();return}if(!document.getElementById('story').hidden&&details.open){if(kind!=='gallery'&&pending!=='gallery')start('gallery');return}if(kind||pending)release()}
  details.addEventListener('toggle',()=>{if(details.open){start('gallery')}else{release();sync()}});
  prev.onclick=()=>{if(selected>0){selected--;active?.select(selected);updateNav()}};
  next.onclick=()=>{if(selected<items.length-1){selected++;active?.select(selected);updateNav()}};
