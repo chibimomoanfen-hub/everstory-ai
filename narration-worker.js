@@ -1,0 +1,15 @@
+// Local Mandarin speech generation. No hosted speech inference API.
+self.onmessage=async({data:m})=>{try{
+ self.postMessage({type:'status',text:'載入中文語音模型，首次需下載模型檔…'});
+ const {KokoroTTS,env}=await import('https://cdn.jsdelivr.net/npm/@uzen/kokoro-js@1.2.4/dist/kokoro.web.js');
+ if(env)env.allowLocalModels=false;
+ const tts=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.1-zh-ONNX',{dtype:'q8',device:'wasm',voicePath:'https://huggingface.co/onnx-community/Kokoro-82M-v1.1-zh-ONNX/resolve/main/voices',progress_callback:p=>{if(p.status==='progress'&&Number.isFinite(p.progress))self.postMessage({type:'status',text:'下載中文語音模型 '+Math.round(p.progress)+'% · '+(p.file||'')})}});
+ const chunks=m.text.split(/(?<=[。！？；，\n])/u).flatMap(s=>s.match(/.{1,60}/gu)||[]).map(s=>s.trim()).filter(Boolean);
+ const parts=[];let length=0;const gap=4800;
+ for(let i=0;i<chunks.length;i++){self.postMessage({type:'status',text:'生成中文旁白 '+(i+1)+'／'+chunks.length+' 段…'});const audio=await tts.generate(chunks[i],{voice:m.voice,speed:m.speed});const data=Float32Array.from(audio.data??audio.audio);if(!data.length)throw Error('語音模型未產生音訊');parts.push(data);length+=data.length+(i<chunks.length-1?gap:0);if(length>24000*180)throw Error('旁白超過 180 秒，請縮短文字')}
+ const wav=new ArrayBuffer(44+length*2),v=new DataView(wav);
+ const str=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};str(0,'RIFF');v.setUint32(4,36+length*2,true);str(8,'WAVE');str(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,24000,true);v.setUint32(28,48000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,length*2,true);
+ let pos=0,peak=0;for(let i=0;i<parts.length;i++){for(const sample of parts[i]){const x=Number.isFinite(sample)?Math.max(-1,Math.min(1,sample)):0;peak=Math.max(peak,Math.abs(x));v.setInt16(44+pos++*2,Math.round(x*32767),true)}if(i<parts.length-1)pos+=gap}
+ if(peak<.003)throw Error('語音音量過低，未產生有效旁白');
+ self.postMessage({type:'result',blob:new Blob([wav],{type:'audio/wav'}),duration:length/24000});
+ }catch(e){self.postMessage({type:'error',text:e?.message||String(e)})}};
